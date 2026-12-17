@@ -58,7 +58,7 @@ details li{margin:4px 0}
 <section id="menu">
  <header>
   <h1>Move &amp; Play <span>A–Z</span></h1>
-  <p>Stand back, let the camera see you, and play with your whole body. 5 games ready now, more letters unlocking soon.</p>
+  <p>Stand back, let the camera see you, and play with your whole body. 26 games, one for every letter.</p>
  </header>
  <div id="grid"></div>
  <details>
@@ -96,14 +96,14 @@ const P1='#3b82f6',P2='#ff8a1f';
 
 /* ---------- catalogue: 26 letters ---------- */
 const CAT=[
- ['A','Air Hockey','2 players'],['B','Bubble Pop','1–2 players','bubble'],['C','Color Battle','2 players','battle'],
- ['D','Dodge Wall','1 player'],['E','Echo Me','2 players'],['F','Fruit Slice','1 player'],['G','Grab a Shape','1 player'],
- ['H','Hold Up Fingers','1 player'],['I','Icy Freeze Dance','Group'],['J','Jump and Duck','1 player','runner'],
- ['K','Kangaroo Jacks','1 player'],['L','Letter Pop','1 player'],['M','Meteor Dodge','1 player'],['N','Number Grab','2 players'],
- ['O','Own Side Race','2 players'],['P','Pose Copy','1 player'],['Q','Quick Pose Showdown','2 players'],
- ['R','Race to Jump','2 players','race'],['S','Save the Balloon','Team','balloon'],['T','Tug of War','2 players'],
- ['U','United Wall','Team'],['V','Volcano Rocks','2 players'],['W','Word Builder','Team'],['X','X-ray Freeze','2 players'],
- ['Y','You and Me Basket','Team'],['Z','Zap the Stars','1 player']
+ ['A','Air Hockey','2 players','hockey'],['B','Bubble Pop','1–2 players','bubble'],['C','Color Battle','2 players','battle'],
+ ['D','Dodge Wall','1 player','wall'],['E','Echo Me','2 players','echo'],['F','Fruit Slice','1 player','fruit'],['G','Grab a Shape','1 player','shapes'],
+ ['H','Hold Up Fingers','1 player','fingers'],['I','Icy Freeze Dance','Group','freeze'],['J','Jump and Duck','1 player','runner'],
+ ['K','Kangaroo Jacks','1 player','jacks'],['L','Letter Pop','1 player','letters'],['M','Meteor Dodge','1 player','meteor'],['N','Number Grab','2 players','numgrab'],
+ ['O','Own Side Race','2 players','reach'],['P','Pose Copy','1 player','posecopy'],['Q','Quick Pose Showdown','2 players','showdown'],
+ ['R','Race to Jump','2 players','race'],['S','Save the Balloon','Team','balloon'],['T','Tug of War','2 players','tug'],
+ ['U','United Wall','Team','unite'],['V','Volcano Rocks','2 players','volcano'],['W','Word Builder','Team','words'],['X','X-ray Freeze','2 players','duel'],
+ ['Y','You and Me Basket','Team','team'],['Z','Zap the Stars','1 player','zap']
 ];
 const grid=$('#grid');
 grid.innerHTML=CAT.map(([l,n,t,id],i)=>`<button class="tile${id?'':' lock'}" data-id="${id||''}" style="background:${COLS[i%5]};color:#1b1464"${id?'':' aria-disabled="true"'}><b>${l}</b><span><span class="n">${n}</span><br><span class="t">${t}</span></span></button>`).join('');
@@ -138,7 +138,15 @@ function stopCamera(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=
 
 /* ---------- tracking models ---------- */
 let vision=null,fileset=null;const detectors={};
+const FAKE=location.search.includes('fake'); // test mode: simulated tracking
+function fakeRes(kind){const t=performance.now()/1000;
+ if(kind==='hand'){const mk=(cx,cy)=>Array.from({length:21},(_,i)=>({x:cx+Math.cos(i)*.03,y:cy+Math.sin(i)*.05-(i%4===0?.05:0),z:0}));return{landmarks:[mk(.3+.2*Math.sin(t),.5+.3*Math.cos(t*1.3)),mk(.7+.2*Math.cos(t),.5+.3*Math.sin(t*1.1))]}}
+ const mk=cx=>{const b=Array.from({length:33},()=>({x:cx,y:.5,z:0,visibility:1})),j=Math.max(0,Math.sin(t*4))*.06,arm=Math.sin(t*2)*.15,set=(i,x,y)=>{b[i]={x:cx+x,y:y-j,z:0,visibility:1}};
+  set(0,0,.2);set(11,.06,.32);set(12,-.06,.32);set(13,.12,.4-arm);set(14,-.12,.4-arm);set(15,.16,.45-arm*2);set(16,-.16,.45-arm*2);set(19,.17,.44-arm*2);set(20,-.17,.44-arm*2);
+  set(23,.05,.6);set(24,-.05,.6);set(25,.05,.75);set(26,-.05,.75);set(27,.05,.9);set(28,-.05,.9);return b};
+ return{landmarks:[mk(.35),mk(.65)]}}
 async function getDetector(kind){
+ if(FAKE)return{detectForVideo:()=>fakeRes(kind)};
  if(detectors[kind])return detectors[kind];
  vision||=await import(MP+'/vision_bundle.mjs');
  fileset||=await vision.FilesetResolver.forVisionTasks(MP+'/wasm');
@@ -326,9 +334,360 @@ const GAMES={
  }
 };
 
+/* ---------- shared helpers for the A–Z games ---------- */
+const ABC='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const SHAPES=['circle','square','triangle','star','heart'];
+const FRUITS=[['🍎','#ff5252'],['🍊','#ffa726'],['🍋','#fff176'],['🍉','#ff6b81'],['🍇','#ba68c8'],['🍓','#ff4d6d'],['🍌','#ffe082'],['🥝','#9ccc65']];
+const WORDS=[['CAT','🐱'],['DOG','🐶'],['SUN','☀️'],['BUS','🚌'],['CAR','🚗'],['HAT','🎩'],['PIG','🐷'],['BEE','🐝'],['COW','🐮'],['EGG','🥚'],['FISH','🐟'],['CAKE','🎂'],['MOON','🌙'],['STAR','⭐'],['BALL','⚽'],['TREE','🌳'],['DUCK','🦆'],['FROG','🐸'],['BOOK','📖'],['LION','🦁']];
+const MELODY=[523,659,784,659,587,698,880,698,523,659,784,1046,784,659,587,523];
+const FREEZE_TH=.05; // how much wobble counts as moving
+// arm poses as screen angles in degrees: [left upper, left fore, right upper, right fore]; 0 = pointing right, -90 = up
+const POSES=[{n:'T shape',a:[180,180,0,0]},{n:'Hands up',a:[-100,-95,-80,-85]},{n:'Star',a:[-140,-140,-40,-40]},{n:'Strong arms',a:[180,-90,0,-90]},{n:'This hand up',a:[-100,-95,80,90]},{n:'That hand up',a:[100,90,-80,-85]},{n:'Airplane',a:[155,155,-25,-25]}];
+
+function emo(ch,x,y,size,rot=0){ctx.save();ctx.translate(x,y);ctx.rotate(rot);ctx.font=`${size}px system-ui,'Apple Color Emoji',sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(ch,0,size*.05);ctx.restore()}
+function drawRock(o){const lava=o.lava;ctx.fillStyle=lava?'rgba(255,90,0,.35)':'rgba(255,160,40,.3)';ctx.beginPath();ctx.arc(o.x,o.y-o.r*.9,o.r*.75,0,7);ctx.fill();ctx.fillStyle=lava?'rgba(255,60,0,.2)':'rgba(255,120,0,.18)';ctx.beginPath();ctx.arc(o.x,o.y-o.r*1.6,o.r*.55,0,7);ctx.fill();emo(lava?'🔥':'🪨',o.x,o.y,o.r*2.1)}
+function starPath(r){for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,q=i%2?r*.45:r;ctx.lineTo(Math.cos(a)*q,Math.sin(a)*q)}ctx.closePath()}
+function drawShape(sh,x,y,r,c){ctx.save();ctx.translate(x,y);ctx.fillStyle=c;ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.beginPath();
+ if(sh==='circle')ctx.arc(0,0,r,0,7);else if(sh==='square')ctx.rect(-r*.82,-r*.82,r*1.64,r*1.64);
+ else if(sh==='triangle'){ctx.moveTo(0,-r);ctx.lineTo(r*.95,r*.75);ctx.lineTo(-r*.95,r*.75);ctx.closePath()}
+ else if(sh==='star')starPath(r*1.1);else{ctx.moveTo(0,r*.85);ctx.bezierCurveTo(-r*1.5,-r*.1,-r*.6,-r*1.15,0,-r*.4);ctx.bezierCurveTo(r*.6,-r*1.15,r*1.5,-r*.1,0,r*.85)}
+ ctx.fill();ctx.stroke();ctx.restore()}
+function drawStick(cx,cy,sz,a,c){const r=Math.PI/180,sw=sz*.38,hip=cy+sz*.9;ctx.strokeStyle=c;ctx.fillStyle=c;ctx.lineWidth=Math.max(4,sz*.12);ctx.lineCap='round';ctx.lineJoin='round';
+ ctx.beginPath();ctx.arc(cx,cy-sz*.48,sz*.24,0,7);ctx.fill();ctx.beginPath();ctx.moveTo(cx-sw,cy);ctx.lineTo(cx+sw,cy);ctx.moveTo(cx,cy);ctx.lineTo(cx,hip);ctx.lineTo(cx-sz*.3,hip+sz*.6);ctx.moveTo(cx,hip);ctx.lineTo(cx+sz*.3,hip+sz*.6);
+ const arm=(x,u,f)=>{const ex=x+Math.cos(u*r)*sz*.55,ey=cy+Math.sin(u*r)*sz*.55;ctx.moveTo(x,cy);ctx.lineTo(ex,ey);ctx.lineTo(ex+Math.cos(f*r)*sz*.5,ey+Math.sin(f*r)*sz*.5)};arm(cx-sw,a[0],a[1]);arm(cx+sw,a[2],a[3]);ctx.stroke()}
+function panel(x,y,w,h){ctx.fillStyle='rgba(255,255,255,.93)';ctx.beginPath();ctx.roundRect(x,y,w,h,24*S());ctx.fill()}
+function posePanel(tg,cx,top,match,prog){const s=S(),w=220*s,h=262*s,x=cx-w/2;panel(x,top,w,h);drawStick(cx,top+88*s,70*s,tg.a,'#1b1464');
+ ctx.fillStyle='#ff5d8f';ctx.font=`800 ${26*s}px 'Baloo 2',system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(tg.n,cx,top+h-50*s);
+ if(match!=null){ctx.fillStyle='#e4e0ff';ctx.fillRect(x+20*s,top+h-26*s,w-40*s,12*s);ctx.fillStyle=prog>0?'#2e7d32':'#7e57c2';ctx.fillRect(x+20*s,top+h-26*s,(w-40*s)*match/100,12*s)}}
+function targetBox(label,content){const s=S(),w=430*s,h=104*s,x=W/2-w/2,y=80*s+10;panel(x,y,w,h);ctx.fillStyle='#1b1464';ctx.font=`800 ${30*s}px 'Baloo 2',system-ui,sans-serif`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(label,x+24*s,y+h/2);
+ const cx=x+w-62*s,cy=y+h/2;if(typeof content==='function')content(cx,cy,36*s);else{ctx.fillStyle='#ff5d8f';ctx.font=`800 ${78*s}px 'Baloo 2',system-ui,sans-serif`;ctx.textAlign='center';ctx.fillText(content,cx,cy+4*s)}}
+function midline(){ctx.setLineDash([18,14]);ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.stroke();ctx.setLineDash([])}
+function scores2(a,b,lbl=''){const s=S(),y=40*s+10;txt(`Player 1: ${a}${lbl}`,24,y,38*s,'#8db8ff','left');txt(`Player 2: ${b}${lbl}`,W-24,y+56*s,38*s,'#ffb067','right')}
+function winner2(a,b,more=[]){return{title:a===b?'It is a draw!':(a>b?'Player 1 wins!':'Player 2 wins!'),lines:more}}
+function hearts(n,x,y,align='left'){txt('♥'.repeat(Math.max(0,n))+'♡'.repeat(Math.max(0,3-n)),x,y,40*S(),'#ff5d8f',align)}
+function handsBySide(inp){const s=[[],[]];for(const h of inp.hands)s[h.palm.x<W/2?0:1].push(h);return s}
+function drawTips(inp,colorOf){const s=S();for(const h of inp.hands)for(const i of [4,8,12,16,20]){const p=P(h.raw[i]);ctx.fillStyle=colorOf?colorOf(p):'#ffd23f';ctx.beginPath();ctx.arc(p.x,p.y,10*s,0,7);ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke()}}
+function countFingers(l){const p=i=>({x:l[i].x*fit.vw,y:l[i].y*fit.vh}),w=p(0),palm=dist(w,p(9));let n=0;
+ for(const[t,j]of[[8,6],[12,10],[16,14],[20,18]])if(dist(p(t),w)>dist(p(j),w)*1.12)n++;
+ if(dist(p(4),p(9))>palm*.85&&dist(p(4),p(5))>palm*.45)n++;return n}
+function armAngles(q){const L=q[11].x<q[12].x?[11,13,15]:[12,14,16],R=L[0]===11?[12,14,16]:[11,13,15],ang=(a,b)=>Math.atan2(q[b].y-q[a].y,q[b].x-q[a].x)*180/Math.PI;return[ang(L[0],L[1]),ang(L[1],L[2]),ang(R[0],R[1]),ang(R[1],R[2])]}
+const adiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d};
+const poseErr=(q,t)=>armAngles(q).reduce((s,v,i)=>s+adiff(v,t[i]),0)/4;
+function bodyHit(p,c){const q=p.pts,sw=dist(q[11],q[12]),hr=Math.max(30*S(),sw*.45);if(dist(q[0],c)<hr+c.r)return true;
+ const r={x:Math.min(q[11].x,q[12].x),y:Math.min(q[11].y,q[12].y)};r.w=Math.abs(q[11].x-q[12].x);r.h=Math.max(20,(q[23].y+q[24].y)/2-r.y);
+ const x=Math.max(r.x,Math.min(c.x,r.x+r.w)),y=Math.max(r.y,Math.min(c.y,r.y+r.h));return Math.hypot(c.x-x,c.y-y)<c.r}
+class Motion{constructor(){this.prev=null;this.m=0}
+ feed(l){const sw=Math.hypot((l[11].x-l[12].x)*fit.vw,(l[11].y-l[12].y)*fit.vh)||1;
+  if(this.prev){let s=0,n=0;for(const i of [0,11,12,13,14,15,16,23,24]){if((l[i].visibility??1)<.5)continue;s+=Math.hypot((l[i].x-this.prev[i].x)*fit.vw,(l[i].y-this.prev[i].y)*fit.vh);n++}if(n)this.m=this.m*.8+(s/n/sw)*.2}
+  this.prev=l.map(p=>({x:p.x,y:p.y}))}}
+class Pump{constructor(){this.up=false}
+ feed(p){const q=p.pts,v=i=>(p.raw[i].visibility??1)>.4,head=q[0].y,sh=(q[11].y+q[12].y)/2;
+  const hi=(v(15)&&q[15].y<head)||(v(16)&&q[16].y<head),lo=(!v(15)||q[15].y>sh)&&(!v(16)||q[16].y>sh);
+  if(!this.up&&hi)this.up=true;else if(this.up&&lo){this.up=false;return true}return false}}
+const Zn=(x0,x1,y0=0,y1=1)=>({x0,x1,y0,y1});
+const ZONES1=[[Zn(0,.42)],[Zn(.58,1)],[Zn(.3,.7)],[Zn(0,1,.5,1)]];
+const ZONES2=[[Zn(0,.42),Zn(.58,1)],[Zn(0,.45,.5,1),Zn(.55,1)],[Zn(0,.45),Zn(.55,1,.5,1)],[Zn(0,.45,.5,1),Zn(.55,1,.5,1)]];
+const inZone=(p,z)=>[0,11,12].every(i=>{const q=p.pts[i];return q.x>=z.x0*W&&q.x<=z.x1*W&&q.y>=z.y0*H&&q.y<=z.y1*H});
+function drawWall(holes,k,bad){const s=S(),bh=50*s;ctx.save();ctx.beginPath();ctx.rect(0,0,W,H);for(const z of holes)ctx.rect(z.x0*W,z.y0*H,(z.x1-z.x0)*W,(z.y1-z.y0)*H);
+ ctx.globalAlpha=.25+.6*k;ctx.fillStyle=bad?'#e53935':'#c0522d';ctx.fill('evenodd');ctx.clip('evenodd');ctx.strokeStyle='rgba(255,230,200,.55)';ctx.lineWidth=3;
+ for(let y=0,r=0;y<H;y+=bh,r++){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);for(let x=(r%2)*60*s;x<W;x+=120*s){ctx.moveTo(x,y);ctx.lineTo(x,y+bh)}ctx.stroke()}ctx.restore();
+ ctx.setLineDash([16,12]);ctx.lineWidth=6;ctx.strokeStyle='#ffd23f';for(const z of holes)ctx.strokeRect(z.x0*W+3,z.y0*H+3,(z.x1-z.x0)*W-6,(z.y1-z.y0)*H-6);ctx.setLineDash([])}
+// floating things that rise from the bottom (letters, shapes)
+function riseUpdate(list,dt){const s=S();for(const b of list){b.y-=b.vy*dt;b.ph+=dt*2;b.x+=Math.sin(b.ph)*20*s*dt;b.sh=Math.max(0,(b.sh||0)-dt)}}
+function touching(inp,b,pad=12){for(const h of inp.hands)for(const p of [h.tip,h.mid,h.palm])if(dist(p,b)<b.r+pad*S())return true;return false}
+
+/* ---------- factories for paired games ---------- */
+function makeWall(team){return{
+ title:team?'United Wall':'Dodge Wall',needs:'pose',calib:1,players:team?2:1,hint:'Step back so I can see you',
+ intro:team?'Work together! The wall has two holes. Each player gets into a different hole before the wall arrives.':'A wall is coming! Move your body into the yellow hole before it arrives. Duck down for low holes!',
+ reset(){this.n=0;this.score=0;this.total=team?8:10;this.holes=null;this.newWall()},
+ newWall(){const pool=team?ZONES2:ZONES1;let h;do h=pick(pool);while(h===this.holes);this.holes=h;this.t=0;this.dur=Math.max(2.4,(team?4.2:3.6)-this.n*.12);this.res=0},
+ update(dt,inp){this.P=inp.poses;if(this.res>0){this.res-=dt;if(this.res<=0){this.n++;if(this.n>=this.total)return end();this.newWall()}return}
+  this.t+=dt;if(this.t>=this.dur){const P=inp.poses,h=this.holes;
+   this.ok=team?P.length>=2&&((inZone(P[0],h[0])&&inZone(P[1],h[1]))||(inZone(P[1],h[0])&&inZone(P[0],h[1]))):!!P[0]&&inZone(P[0],h[0]);
+   if(this.ok){this.score++;sfx.gold()}else sfx.bad();this.res=1.3}},
+ draw(){const s=S();(this.P||[]).forEach((p,i)=>drawSkeleton(p,i?P2:P1));drawWall(this.holes,Math.min(1,this.t/this.dur),this.res>0&&!this.ok);
+  if(this.res>0)txt(this.ok?'You made it!':'Bonk!',W/2,H*.45,90*s,this.ok?'#7ee081':'#ff5d5d');else txt(String(Math.ceil(this.dur-this.t)),W/2,H*.5,120*s,'#fff')},
+ hud(){const s=S(),y=40*s+10;txt(`Wall ${Math.min(this.n+1,this.total)} of ${this.total}`,24,y,36*s,'#fff','left');txt('Score '+this.score,24,y+50*s,40*s,'#ffd23f','left')},
+ result(){return{title:team?'Teamwork!':'Wall master!',lines:[`You got through ${this.score} of ${this.total} walls.`]}}
+}}
+
+function makeFreeze(duel){return{
+ title:duel?'X-ray Freeze':'Icy Freeze Dance',needs:'pose',calib:1,players:duel?2:1,hint:'Step back so I can see you',
+ intro:duel?'Two players dance. When the music stops, freeze! The first one to wobble loses the round.':'Dance while the music plays. When it stops, FREEZE! Everyone who stays still gets a point. Up to 2 players.',
+ reset(){this.mo=[new Motion(),new Motion()];this.sc=[0,0];this.round=0;this.rounds=duel?5:6;this.L=[null,null];this.music()},
+ music(){this.ph='music';this.t=rr(5,9);this.note=0;this.nt=0;this.msg='';this.moved=[0,0]},
+ update(dt,inp){const L=byLane(inp.poses);this.L=L;if(inp.fresh)L.forEach((p,i)=>p&&this.mo[i].feed(p.raw));this.t-=dt;
+  if(this.ph==='music'){this.nt-=dt;if(this.nt<=0){this.nt=.24;beep(MELODY[this.note++%MELODY.length],.2,'square',.07)}if(this.t<=0){this.ph='freeze';this.t=duel?4:3.5;this.moved=[0,0];this.here=[0,0];beep(260,.4,'triangle',.2)}}
+  else if(this.ph==='freeze'){const grace=duel?3.5:3;L.forEach((p,i)=>{if(!p)return;this.here[i]=1;if(this.t<grace&&!this.moved[i]&&this.mo[i].m>FREEZE_TH){this.moved[i]=1;sfx.bad();floatText(p.nose.x,p.nose.y-60*S(),'Moved!','#ff5d5d');if(duel)this.t=0}});
+   if(this.t<=0){this.round++;this.ph='result';this.t=2;const m=this.moved;
+    if(duel){if(m[0]&&!m[1]){this.sc[1]++;this.msg='Player 2 gets the point!'}else if(m[1]&&!m[0]){this.sc[0]++;this.msg='Player 1 gets the point!'}else if(!m[0]&&!m[1]){this.sc[0]++;this.sc[1]++;this.msg='Both frozen! A point each.'}else this.msg='Both moved!'}
+    else{const w=[0,1].filter(i=>this.here[i]&&!m[i]);w.forEach(i=>this.sc[i]++);this.msg=w.length?'Great freezing!':'Oops, everyone moved!'}
+    sfx.gold()}}
+  else if(this.t<=0){if(this.round>=this.rounds)return end();this.music()}},
+ draw(){const s=S(),now=performance.now();this.L.forEach((p,i)=>p&&drawSkeleton(p,this.ph==='freeze'?(this.moved[i]?'#ff5d5d':'#bfe9ff'):(i?P2:P1)));
+  if(this.ph==='music')txt('DANCE!',W/2,H*.42,(110+Math.sin(now/150)*12)*s,COLS[Math.floor(now/300)%5]);
+  else if(this.ph==='freeze'){ctx.fillStyle='rgba(150,220,255,.25)';ctx.fillRect(0,0,W,H);txt('FREEZE!',W/2,H*.42,120*s,'#bfe9ff')}
+  else txt(this.msg,W/2,H*.42,56*s,'#ffd23f')},
+ hud(){const s=S();txt(`Round ${Math.min(this.round+1,this.rounds)} of ${this.rounds}`,W/2,40*s+10,36*s,'#fff');const y=96*s+10;txt('Player 1: '+this.sc[0],24,y,36*s,'#8db8ff','left');txt('Player 2: '+this.sc[1],W-24,y,36*s,'#ffb067','right')},
+ result(){const[a,b]=this.sc;return duel?winner2(a,b,[`Player 1: ${a}`,`Player 2: ${b}`]):{title:'Cool freezing!',lines:[`Player 1: ${a} points`,`Player 2: ${b} points`]}}
+}}
+
+function makeCatch(team){return{
+ title:team?'You and Me Basket':'Zap the Stars',needs:'hand',time:60,hint:'Show your hands',
+ intro:team?'Two players hold the basket together, one hand each. Catch the falling stars and avoid the rocks!':'Move the basket with your hand. Catch the stars and avoid the rocks!',
+ reset(){this.o=[];this.score=0;this.spawn=0;this.bk=null},
+ update(dt,inp){const s=S();this.spawn-=dt;
+  if(this.spawn<=0){this.spawn=rr(.45,.85);const kind=Math.random()<.22?'rock':Math.random()<.12?'gold':'star',r=(kind==='rock'?32:28)*s;this.o.push({kind,x:rr(r+20,W-r-20),y:-r,r,vy:rr(180,280)*s,rot:0})}
+  for(const o of this.o){o.y+=o.vy*dt;o.rot+=dt*2}
+  const hs=[...inp.hands].sort((a,b)=>a.palm.x-b.palm.x);
+  if(team&&hs.length>=2){const a=hs[0].palm,b=hs[hs.length-1].palm;this.bk={x1:a.x,y1:a.y,x2:b.x,y2:b.y}}
+  else if(hs.length){const p=hs[0].palm,w=(team?110:95)*s,y=team?p.y:H*.84;this.bk={x1:p.x-w,y1:y,x2:p.x+w,y2:y}}else this.bk=null;
+  const k=this.bk;if(k)for(const o of this.o){if(o.dead||o.x<Math.min(k.x1,k.x2)||o.x>Math.max(k.x1,k.x2))continue;const t=(o.x-k.x1)/((k.x2-k.x1)||1),ly=k.y1+(k.y2-k.y1)*t;
+   if(Math.abs(o.y-ly)<o.r+10*s){o.dead=1;if(o.kind==='rock'){this.score=Math.max(0,this.score-2);burst(o.x,o.y,'#8d6e63',14);floatText(o.x,o.y,'-2','#ff5d5d');sfx.bad()}
+    else{const v=o.kind==='gold'?3:1;this.score+=v;burst(o.x,o.y,'#ffd23f',14);floatText(o.x,o.y,'+'+v,'#ffd23f');v>1?sfx.gold():sfx.pop()}}}
+  this.o=this.o.filter(o=>!o.dead&&o.y<H+o.r)},
+ draw(inp){for(const o of this.o){if(o.kind==='rock')drawRock(o);else emo(o.kind==='gold'?'🌟':'⭐',o.x,o.y,o.r*(o.kind==='gold'?2.6:2.1),o.rot*.3)}
+  const k=this.bk;if(k){ctx.lineCap='round';ctx.strokeStyle='#ff5d8f';ctx.lineWidth=24*S();ctx.beginPath();ctx.moveTo(k.x1,k.y1);ctx.lineTo(k.x2,k.y2);ctx.stroke();ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.stroke()}
+  drawHands(inp)},
+ hud(){txt('Score '+this.score,24,40*S()+10,44*S(),'#ffd23f','left')},
+ result(){return{title:'Star catcher!',lines:[`You caught ${this.score} points of stars.`]}}
+}}
+
+Object.assign(GAMES,{
+ wall:makeWall(0),unite:makeWall(1),freeze:makeFreeze(0),duel:makeFreeze(1),zap:makeCatch(0),team:makeCatch(1),
+
+ hockey:{
+  title:'Air Hockey',needs:'hand',time:120,hint:'Show your hands',
+  intro:'Player 1 on the left, Player 2 on the right. Hit the puck with your hand into the other goal. First to 5 wins!',
+  reset(){this.sc=[0,0];this.pad=[null,null];this.vel=[{x:0,y:0},{x:0,y:0}];this.serve(1)},
+  serve(dir){const s=S();this.pk={x:W/2,y:H/2,vx:dir*280*s,vy:rr(-120,120)*s,r:30*s};this.wait=1.2},
+  update(dt,inp){const s=S(),pk=this.pk,pr=55*s,gh=H*.22,sides=handsBySide(inp);
+   for(const i of [0,1]){const h=sides[i][0];if(!h){this.pad[i]=null;continue}const x=i?Math.max(W/2+pr,h.palm.x):Math.min(W/2-pr,h.palm.x),np={x,y:h.palm.y},pv=this.pad[i]||np;this.vel[i]={x:(np.x-pv.x)/Math.max(dt,.016),y:(np.y-pv.y)/Math.max(dt,.016)};this.pad[i]=np}
+   if(this.wait>0){this.wait-=dt;return}
+   pk.x+=pk.vx*dt;pk.y+=pk.vy*dt;pk.vx*=1-.12*dt;pk.vy*=1-.12*dt;
+   if(pk.y<pk.r){pk.y=pk.r;pk.vy=Math.abs(pk.vy)}if(pk.y>H-pk.r){pk.y=H-pk.r;pk.vy=-Math.abs(pk.vy)}
+   const inGoal=Math.abs(pk.y-H/2)<gh;
+   if(pk.x<pk.r){if(inGoal)return this.goal(1);pk.x=pk.r;pk.vx=Math.abs(pk.vx)}
+   if(pk.x>W-pk.r){if(inGoal)return this.goal(0);pk.x=W-pk.r;pk.vx=-Math.abs(pk.vx)}
+   for(const i of [0,1]){const p=this.pad[i];if(!p)continue;const d=dist(p,pk);if(d>0&&d<pr+pk.r){const nx=(pk.x-p.x)/d,ny=(pk.y-p.y)/d;pk.x=p.x+nx*(pr+pk.r);pk.y=p.y+ny*(pr+pk.r);
+    const dot=pk.vx*nx+pk.vy*ny;if(dot<0){pk.vx-=2*dot*nx;pk.vy-=2*dot*ny}pk.vx+=this.vel[i].x*.4;pk.vy+=this.vel[i].y*.4;
+    const sp=Math.hypot(pk.vx,pk.vy)||1,mn=340*s,mx=1100*s,k=sp<mn?mn/sp:sp>mx?mx/sp:1;pk.vx*=k;pk.vy*=k;sfx.pop()}}},
+  goal(who){this.sc[who]++;sfx.gold();burst(who?30:W-30,H/2,who?P2:P1,24);floatText(W/2,H*.4,'GOAL!',who?'#ffb067':'#8db8ff');if(this.sc[who]>=5)return end();this.serve(who?-1:1)},
+  draw(){const s=S(),gh=H*.22,pr=55*s;midline();ctx.strokeStyle='rgba(255,255,255,.6)';ctx.lineWidth=5;ctx.beginPath();ctx.arc(W/2,H/2,90*s,0,7);ctx.stroke();
+   ctx.fillStyle=P1;ctx.fillRect(0,H/2-gh,14*s,gh*2);ctx.fillStyle=P2;ctx.fillRect(W-14*s,H/2-gh,14*s,gh*2);
+   this.pad.forEach((p,i)=>{if(!p)return;ctx.fillStyle=i?P2:P1;ctx.beginPath();ctx.arc(p.x,p.y,pr,0,7);ctx.fill();ctx.lineWidth=6;ctx.strokeStyle='#fff';ctx.stroke();ctx.beginPath();ctx.arc(p.x,p.y,pr*.45,0,7);ctx.stroke()});
+   const pk=this.pk;ctx.fillStyle='#111';ctx.beginPath();ctx.arc(pk.x,pk.y,pk.r,0,7);ctx.fill();ctx.lineWidth=5;ctx.strokeStyle='#ffd23f';ctx.stroke();
+   if(this.wait>0)txt('Get ready',W/2,H/2-130*s,44*s,'#fff')},
+  hud(){scores2(...this.sc)},
+  result(){const[a,b]=this.sc;return winner2(a,b,[`Player 1: ${a} goals`,`Player 2: ${b} goals`])}
+ },
+
+ fruit:{
+  title:'Fruit Slice',needs:'hand',time:60,hint:'Show your hands',
+  intro:'Swipe your hands through the flying fruit. Do not touch the bombs!',
+  reset(){this.f=[];this.score=0;this.spawn=.5},
+  update(dt,inp){const s=S(),g=900*s;this.spawn-=dt;
+   if(this.spawn<=0){this.spawn=rr(.55,1.05);const n=Math.random()<.3?2:1;for(let k=0;k<n;k++){const bomb=Math.random()<.15,r=(bomb?36:rr(40,52))*s,x=rr(W*.15,W*.85);this.f.push({x,y:H+r,r,vx:(W/2-x)*rr(.2,.45),vy:-Math.sqrt(2*g*H*rr(.55,.85)),bomb,fr:pick(FRUITS),rot:0,spin:rr(-3,3)})}}
+   for(const o of this.f){o.vy+=g*dt;o.x+=o.vx*dt;o.y+=o.vy*dt;o.rot+=o.spin*dt}
+   for(const o of this.f)if(!o.dead&&touching(inp,o)){o.dead=1;if(o.bomb){this.score=Math.max(0,this.score-3);burst(o.x,o.y,'#444',22);floatText(o.x,o.y,'-3','#ff5d5d');sfx.bad()}else{this.score++;burst(o.x,o.y,o.fr[1],16);floatText(o.x,o.y,'+1',o.fr[1]);sfx.pop()}}
+   this.f=this.f.filter(o=>!o.dead&&!(o.vy>0&&o.y>H+o.r*2))},
+  draw(inp){for(const o of this.f)emo(o.bomb?'💣':o.fr[0],o.x,o.y,o.r*2.1,o.rot);drawHands(inp)},
+  hud(){txt('Score '+this.score,24,40*S()+10,44*S(),'#ffd23f','left')},
+  result(){return{title:'Fruit ninja!',lines:[`You sliced ${this.score} points of fruit.`]}}
+ },
+
+ shapes:{
+  title:'Grab a Shape',needs:'hand',time:60,hint:'Show your hands',
+  intro:'Touch only the shape shown at the top. Wrong shapes take away a point. The shape changes every 10 seconds.',
+  reset(){this.o=[];this.score=0;this.spawn=0;this.tg=null;this.newT()},
+  newT(){const p=this.tg;do this.tg=pick(SHAPES);while(this.tg===p);this.tt=10},
+  update(dt,inp){const s=S();this.tt-=dt;if(this.tt<=0){this.newT();sfx.tick()}this.spawn-=dt;
+   if(this.spawn<=0){this.spawn=rr(.45,.75);const r=rr(38,52)*s;this.o.push({x:rr(r,W-r),y:H+r,r,vy:rr(70,120)*s,ph:Math.random()*6,sh:0,shape:Math.random()<.45?this.tg:pick(SHAPES),c:pick(COLS)})}
+   riseUpdate(this.o,dt);
+   for(const o of this.o)if(!o.dead&&!o.sh&&touching(inp,o)){if(o.shape===this.tg){o.dead=1;this.score++;burst(o.x,o.y,o.c);floatText(o.x,o.y,'+1',o.c);sfx.pop()}else{o.sh=.6;this.score=Math.max(0,this.score-1);floatText(o.x,o.y,'-1','#ff5d5d');sfx.bad()}}
+   this.o=this.o.filter(o=>!o.dead&&o.y>-o.r)},
+  draw(inp){for(const o of this.o)drawShape(o.shape,o.x+(o.sh?Math.sin(o.sh*40)*8:0),o.y,o.r,o.c);drawHands(inp);targetBox('Touch the '+this.tg,(x,y,r)=>drawShape(this.tg,x,y,r,'#ff5d8f'))},
+  hud(){txt('Score '+this.score,24,40*S()+10,44*S(),'#ffd23f','left')},
+  result(){return{title:'Shape expert!',lines:[`You scored ${this.score} points.`]}}
+ },
+
+ fingers:{
+  title:'Hold Up Fingers',needs:'hand',time:60,hint:'Show your hands',
+  intro:'Hold up the same number of fingers as the number on the screen. Use one or two hands. Hold it still to score!',
+  reset(){this.score=0;this.hold=0;this.count=0;this.n=0;this.next()},
+  next(){const p=this.n;do this.n=1+Math.floor(Math.random()*10);while(this.n===p)},
+  update(dt,inp){this.count=inp.hands.slice(0,2).reduce((s,h)=>s+countFingers(h.raw),0);
+   if(this.count===this.n){this.hold+=dt;if(this.hold>.7){this.score++;sfx.gold();burst(W/2,H*.38,'#ffd23f',22);floatText(W/2,H*.2,'Yes!','#7ee081');this.hold=0;this.next()}}else this.hold=Math.max(0,this.hold-dt*2)},
+  draw(inp){const s=S(),cx=W/2,cy=H*.4,r=110*s;drawTips(inp);ctx.fillStyle='rgba(255,255,255,.93)';ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.fill();
+   ctx.strokeStyle='#7ee081';ctx.lineWidth=14*s;ctx.beginPath();ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(1,this.hold/.7));ctx.stroke();
+   ctx.fillStyle='#ff5d8f';ctx.font=`800 ${130*s}px 'Baloo 2',system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(this.n),cx,cy+8*s);
+   txt('You show: '+this.count,cx,cy+r+50*s,44*s,this.count===this.n?'#7ee081':'#fff')},
+  hud(){txt('Score '+this.score,24,40*S()+10,44*S(),'#ffd23f','left')},
+  result(){return{title:'Counting star!',lines:[`You matched ${this.score} numbers.`]}}
+ },
+
+ letters:{
+  title:'Letter Pop',needs:'hand',time:60,hint:'Show your hands',
+  intro:'Pop only the bubbles with the letter shown at the top.',
+  reset(){this.b=[];this.score=0;this.spawn=0;this.tg=null;this.newT()},
+  newT(){const p=this.tg;do this.tg=pick(ABC);while(this.tg===p)},
+  update(dt,inp){const s=S();this.spawn-=dt;
+   if(this.spawn<=0){this.spawn=rr(.45,.75);const r=rr(44,58)*s;this.b.push({x:rr(r,W-r),y:H+r,r,vy:rr(70,120)*s,ph:Math.random()*6,sh:0,c:pick(COLS),mark:Math.random()<.38?this.tg:pick(ABC)})}
+   riseUpdate(this.b,dt);
+   for(const b of this.b)if(!b.dead&&!b.sh&&touching(inp,b)){if(b.mark===this.tg){b.dead=1;this.score++;burst(b.x,b.y,b.c);floatText(b.x,b.y,'+1',b.c);sfx.gold();this.newT()}else{b.sh=.6;sfx.bad()}}
+   this.b=this.b.filter(b=>!b.dead&&b.y>-b.r)},
+  draw(inp){for(const b of this.b)drawBubble({...b,x:b.x+(b.sh?Math.sin(b.sh*40)*8:0)});drawHands(inp);targetBox('Pop the letter',this.tg)},
+  hud(){txt('Score '+this.score,24,40*S()+10,44*S(),'#ffd23f','left')},
+  result(){return{title:'Letter champion!',lines:[`You found ${this.score} letters.`]}}
+ },
+
+ numgrab:{
+  title:'Number Grab',needs:'hand',hint:'Show your hands',
+  intro:'A number appears. Hold up that many fingers on your side of the screen. The fastest player gets the point. 10 rounds!',
+  reset(){this.sc=[0,0];this.round=0;this.rounds=10;this.n=0;this.next()},
+  next(){const p=this.n;do this.n=1+Math.floor(Math.random()*5);while(this.n===p);this.hold=[0,0];this.cnt=[0,0];this.ph='play'},
+  update(dt,inp){if(this.ph==='res'){this.t-=dt;if(this.t<=0){if(this.round>=this.rounds)return end();this.next()}return}
+   this.cnt=handsBySide(inp).map(hs=>hs.slice(0,2).reduce((s,h)=>s+countFingers(h.raw),0));
+   for(const i of [0,1]){this.hold[i]=this.cnt[i]===this.n?this.hold[i]+dt:0;if(this.hold[i]>.45){this.sc[i]++;this.round++;this.ph='res';this.t=1.6;this.msg=`Player ${i+1} got it!`;sfx.gold();burst(i?W*.75:W*.25,H*.5,i?P2:P1,22);break}}},
+  draw(inp){const s=S();midline();drawTips(inp,p=>p.x<W/2?P1:P2);ctx.fillStyle='rgba(255,255,255,.93)';ctx.beginPath();ctx.arc(W/2,H*.42,95*s,0,7);ctx.fill();
+   ctx.fillStyle='#ff5d8f';ctx.font=`800 ${120*s}px 'Baloo 2',system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(this.n),W/2,H*.42+8*s);
+   txt('Showing '+this.cnt[0],W*.25,H-50*s,38*s,'#8db8ff');txt('Showing '+this.cnt[1],W*.75,H-50*s,38*s,'#ffb067');if(this.ph==='res')txt(this.msg,W/2,H*.42+150*s,52*s,'#ffd23f')},
+  hud(){scores2(...this.sc);txt(`Round ${Math.min(this.round+1,this.rounds)} of ${this.rounds}`,W/2,40*S()+10,34*S(),'#fff')},
+  result(){const[a,b]=this.sc;return winner2(a,b,[`Player 1: ${a}`,`Player 2: ${b}`])}
+ },
+
+ words:{
+  title:'Word Builder',needs:'hand',time:120,hint:'Show your hands',
+  intro:'Spell the word together! Pop the letters in the right order. Wrong letters just bounce.',
+  reset(){this.b=[];this.done=0;this.spawn=0;this.w=null;this.newW()},
+  newW(){const p=this.w;do this.w=pick(WORDS);while(this.w===p);this.i=0},
+  update(dt,inp){const s=S(),need=this.w[0][this.i];this.spawn-=dt;
+   if(this.spawn<=0){this.spawn=rr(.45,.75);const r=rr(46,58)*s;this.b.push({x:rr(r,W-r),y:H+r,r,vy:rr(70,115)*s,ph:Math.random()*6,sh:0,c:pick(COLS),mark:Math.random()<.45?need:pick(ABC)})}
+   riseUpdate(this.b,dt);
+   for(const b of this.b)if(!b.dead&&!b.sh&&touching(inp,b)){if(b.mark===this.w[0][this.i]){b.dead=1;this.i++;burst(b.x,b.y,b.c);sfx.pop();
+     if(this.i>=this.w[0].length){this.done++;sfx.win();burst(W/2,H*.3,'#ffd23f',30);floatText(W/2,H*.45,this.w[0]+'!','#7ee081');this.newW();break}}else{b.sh=.6;sfx.bad()}}
+   this.b=this.b.filter(b=>!b.dead&&b.y>-b.r)},
+  draw(inp){const s=S();for(const b of this.b)drawBubble({...b,x:b.x+(b.sh?Math.sin(b.sh*40)*8:0)});drawHands(inp);
+   const[word,pic]=this.w,w=Math.max(360,140+word.length*80)*s,h=110*s,x=W/2-w/2,y=80*s+10;panel(x,y,w,h);emo(pic,x+60*s,y+h/2,70*s);
+   ctx.font=`800 ${64*s}px 'Baloo 2',system-ui,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+   [...word].forEach((ch,k)=>{const cx=x+140*s+k*76*s;ctx.fillStyle=k<this.i?'#2e7d32':'#c9c3f0';ctx.fillText(k<this.i?ch:'_',cx,y+h/2+4*s);if(k===this.i){ctx.fillStyle='#ff5d8f';ctx.fillRect(cx-24*s,y+h-18*s,48*s,6*s)}})},
+  hud(){txt('Words '+this.done,24,40*S()+10,44*S(),'#ffd23f','left')},
+  result(){return{title:'Super spellers!',lines:[`You built ${this.done} words together.`]}}
+ },
+
+ echo:{
+  title:'Echo Me',needs:'pose',calib:1,players:2,hint:'Step back so I can see you both',
+  intro:'One player makes a pose with their arms, the other copies it. You score together as a team. 6 rounds!',
+  reset(){this.round=0;this.rounds=6;this.scores=[];this.ph='play';this.t=7;this.live=0;this.L=[null,null]},
+  update(dt,inp){const L=byLane(inp.poses);this.L=L;this.t-=dt;
+   if(this.ph==='play'){if(L[0]&&L[1]){const a=armAngles(L[0].pts),b=armAngles(L[1].pts),mb=[180-b[2],180-b[3],180-b[0],180-b[1]];
+     const e=Math.min(a.reduce((s,v,i)=>s+adiff(v,b[i]),0)/4,a.reduce((s,v,i)=>s+adiff(v,mb[i]),0)/4);this.live=this.live*.85+Math.max(0,Math.min(100,100-e*1.6))*.15}else this.live*=.97;
+    if(this.t<=0){this.scores.push(Math.round(this.live));this.round++;this.ph='res';this.t=1.8;this.live>70?sfx.gold():sfx.tick()}}
+   else if(this.t<=0){if(this.round>=this.rounds)return end();this.ph='play';this.t=7;this.live=0}},
+  draw(){const s=S(),lead=this.round%2;midline();this.L.forEach((p,i)=>p&&drawSkeleton(p,i?P2:P1));
+   if(this.ph==='play'){txt(`Player ${lead+1} leads, Player ${2-lead} copies`,W/2,H-55*s,38*s,'#fff');const w=W*.4,x=W/2-w/2,y=95*s+10;
+    ctx.fillStyle='rgba(20,10,70,.7)';ctx.fillRect(x,y,w,26*s);ctx.fillStyle=this.live>70?'#7ee081':'#ffd23f';ctx.fillRect(x,y,w*this.live/100,26*s);txt(Math.round(this.live)+'% match',W/2,y+60*s,38*s,'#fff')}
+   else txt(this.scores[this.scores.length-1]+'% match!',W/2,H*.45,80*s,'#ffd23f')},
+  hud(){const s=S();txt(`Round ${Math.min(this.round+1,this.rounds)} of ${this.rounds}`,24,40*s+10,36*s,'#fff','left');if(this.ph==='play')txt(String(Math.ceil(this.t)),W/2,40*s+10,52*s,'#fff')},
+  result(){const avg=Math.round(this.scores.reduce((a,b)=>a+b,0)/this.scores.length);return{title:avg>70?'Super mirror team!':'Nice copying!',lines:[`Team match: ${avg}%`,`Best round: ${Math.max(...this.scores)}%`]}}
+ },
+
+ jacks:{
+  title:'Kangaroo Jacks',needs:'pose',calib:1,players:1,time:45,hint:'Step back so I can see you',
+  intro:'Do jumping jacks! Hands up over your head, then down to your sides. Count as many as you can in 45 seconds.',
+  reset(){this.n=0;this.up=false;this.pop=0;this.p=null},
+  update(dt,inp){const p=inp.poses[0];this.p=p;this.pop=Math.max(0,this.pop-dt);if(!p)return;const q=p.pts,v=i=>(p.raw[i].visibility??1)>.4;if(!v(15)||!v(16))return;
+   const head=q[0].y,sh=(q[11].y+q[12].y)/2;if(!this.up&&q[15].y<head&&q[16].y<head)this.up=true;else if(this.up&&q[15].y>sh&&q[16].y>sh){this.up=false;this.n++;this.pop=.4;sfx.jump()}},
+  draw(){const s=S();if(this.p)drawSkeleton(this.p,'#7ee081');txt(String(this.n),W/2,H*.48,(190+this.pop*120)*s,'#ffd23f');txt(this.up?'Now down!':'Hands up!',W/2,H*.48+140*s,46*s,'#fff')},
+  hud(){},
+  result(){return{title:'Boing boing!',lines:[`You did ${this.n} jumping jacks!`]}}
+ },
+
+ meteor:{
+  title:'Meteor Dodge',needs:'pose',calib:1,players:1,hint:'Step back so I can see you',
+  intro:'Rocks are falling from space! Move left and right to dodge them. You have 3 hearts.',
+  reset(){this.m=[];this.lives=3;this.t=0;this.spawn=1;this.inv=0;this.p=null},
+  update(dt,inp){const s=S();this.t+=dt;this.inv-=dt;this.spawn-=dt;
+   if(this.spawn<=0){this.spawn=Math.max(.35,1.1-this.t*.012);const r=rr(28,48)*s;this.m.push({x:rr(r,W-r),y:-r,r,vy:rr(260,380)*s+this.t*4*s,vx:rr(-40,40)*s})}
+   for(const o of this.m){o.y+=o.vy*dt;o.x+=o.vx*dt}
+   const p=inp.poses[0];this.p=p;if(p&&this.inv<=0)for(const o of this.m)if(!o.hit&&bodyHit(p,o)){o.hit=1;this.lives--;this.inv=1.2;sfx.bad();burst(o.x,o.y,'#ff8a1f',18);if(this.lives<=0)return end();break}
+   this.m=this.m.filter(o=>o.y<H+o.r&&!o.hit)},
+  draw(){if(this.p)drawSkeleton(this.p,this.inv>0?'#ff5d5d':'#7ee081');this.m.forEach(drawRock)},
+  hud(){const s=S();hearts(this.lives,24,40*s+10);txt(Math.floor(this.t)+' s',24,96*s+10,40*s,'#7ee081','left')},
+  result(){return{title:'Space hero!',lines:[`You dodged meteors for ${Math.floor(this.t)} seconds.`]}}
+ },
+
+ volcano:{
+  title:'Volcano Rocks',needs:'pose',calib:1,players:2,hint:'Step back so I can see you both',
+  intro:'Hot rocks fall on both sides. Dodge them! Each player has 3 hearts. The last one standing wins.',
+  reset(){this.m=[];this.lives=[3,3];this.inv=[0,0];this.t=0;this.spawn=[1,1.3];this.L=[null,null]},
+  update(dt,inp){const s=S();this.t+=dt;const L=byLane(inp.poses);this.L=L;
+   for(const i of [0,1]){this.inv[i]-=dt;this.spawn[i]-=dt;if(this.spawn[i]<=0){this.spawn[i]=Math.max(.4,1.2-this.t*.012);const r=rr(26,42)*s;this.m.push({side:i,lava:1,x:(i?W/2:0)+rr(r,W/2-r),y:-r,r,vy:rr(250,350)*s+this.t*4*s})}}
+   for(const o of this.m)o.y+=o.vy*dt;
+   for(const o of this.m){const p=L[o.side];if(p&&!o.hit&&this.inv[o.side]<=0&&bodyHit(p,o)){o.hit=1;this.lives[o.side]--;this.inv[o.side]=1.2;sfx.bad();burst(o.x,o.y,'#ff5d1f',16)}}
+   this.m=this.m.filter(o=>o.y<H+o.r&&!o.hit);if(this.lives.some(l=>l<=0))end()},
+  draw(){midline();this.L.forEach((p,i)=>p&&drawSkeleton(p,this.inv[i]>0?'#ff5d5d':(i?P2:P1)));this.m.forEach(drawRock)},
+  hud(){const s=S(),y=40*s+10;hearts(this.lives[0],24,y);hearts(this.lives[1],W-24,y+56*s,'right')},
+  result(){const[a,b]=this.lives;return winner2(a,b,[`The rocks kept falling for ${Math.floor(this.t)} seconds.`])}
+ },
+
+ reach:{
+  title:'Own Side Race',needs:'pose',calib:1,players:2,goal:15,hint:'Step back so I can see you both',
+  intro:'Each player has their own side. Touch your targets with your hands. First to 15 wins!',
+  reset(){this.sc=[0,0];this.tg=[this.mk(0),this.mk(1)];this.L=[null,null]},
+  mk(i){const s=S(),r=48*s;return{x:(i?W/2:0)+rr(r+20,W/2-r-20),y:rr(H*.18,H*.75),r,ph:0}},
+  update(dt,inp){const L=byLane(inp.poses);this.L=L;
+   L.forEach((p,i)=>{if(!p||run.phase!=='play')return;const t=this.tg[i];t.ph+=dt;for(const k of [15,16,19,20]){if((p.raw[k].visibility??1)<.3)continue;
+    if(dist(p.pts[k],t)<t.r+15*S()){this.sc[i]++;burst(t.x,t.y,i?P2:P1,14);sfx.pop();this.tg[i]=this.mk(i);if(this.sc[i]>=this.goal)end();break}}})},
+  draw(){const s=S();midline();this.L.forEach((p,i)=>p&&drawSkeleton(p,i?P2:P1));
+   this.tg.forEach((t,i)=>{const k=1+Math.sin(t.ph*6)*.06;for(const[f,c]of[[1,i?P2:P1],[.66,'#fff'],[.33,i?P2:P1]]){ctx.fillStyle=c;ctx.beginPath();ctx.arc(t.x,t.y,t.r*f*k,0,7);ctx.fill()}})},
+  hud(){scores2(...this.sc)},
+  result(){const[a,b]=this.sc;return winner2(a,b,[`Player 1: ${a}`,`Player 2: ${b}`])}
+ },
+
+ posecopy:{
+  title:'Pose Copy',needs:'pose',calib:1,players:1,time:60,hint:'Step back so I can see you',
+  intro:'Copy the pose in the box with your arms. Hold it still to score!',
+  reset(){this.score=0;this.hold=0;this.match=0;this.tg=null;this.next();this.p=null},
+  next(){const p=this.tg;do this.tg=pick(POSES);while(this.tg===p)},
+  update(dt,inp){const p=inp.poses[0];this.p=p;if(!p){this.match=0;return}const e=poseErr(p.pts,this.tg.a);this.match=Math.max(0,Math.min(100,100-e*1.6));
+   if(e<26){this.hold+=dt;if(this.hold>.8){this.score++;this.hold=0;sfx.gold();burst(W/2,H/2,'#ffd23f',22);floatText(W/2,H*.35,'Great!','#7ee081');this.next()}}else this.hold=Math.max(0,this.hold-dt)},
+  draw(){if(this.p)drawSkeleton(this.p,this.hold>0?'#7ee081':'#fff');posePanel(this.tg,W-140*S()-20,80*S()+10,this.match,this.hold)},
+  hud(){txt('Score '+this.score,24,40*S()+10,44*S(),'#ffd23f','left')},
+  result(){return{title:'Pose pro!',lines:[`You copied ${this.score} poses.`]}}
+ },
+
+ showdown:{
+  title:'Quick Pose Showdown',needs:'pose',calib:1,players:2,hint:'Step back so I can see you both',
+  intro:'A pose appears in the middle. The first player to copy it and hold it gets the point. 8 rounds!',
+  reset(){this.sc=[0,0];this.round=0;this.rounds=8;this.tg=null;this.L=[null,null];this.next()},
+  next(){const p=this.tg;do this.tg=pick(POSES);while(this.tg===p);this.hold=[0,0];this.ph='play'},
+  update(dt,inp){const L=byLane(inp.poses);this.L=L;if(this.ph==='res'){this.t-=dt;if(this.t<=0){if(this.round>=this.rounds)return end();this.next()}return}
+   for(const i of [0,1]){const p=L[i];if(!p){this.hold[i]=0;continue}this.hold[i]=poseErr(p.pts,this.tg.a)<26?this.hold[i]+dt:Math.max(0,this.hold[i]-dt);
+    if(this.hold[i]>.5){this.sc[i]++;this.round++;this.ph='res';this.t=1.6;this.msg=`Player ${i+1} was fastest!`;sfx.gold();break}}},
+  draw(){const s=S();midline();this.L.forEach((p,i)=>p&&drawSkeleton(p,this.hold[i]>0?'#7ee081':(i?P2:P1)));posePanel(this.tg,W/2,110*s,null,0);if(this.ph==='res')txt(this.msg,W/2,H*.75,52*s,'#ffd23f')},
+  hud(){scores2(...this.sc);txt(`Round ${Math.min(this.round+1,this.rounds)} of ${this.rounds}`,W/2,40*S()+10,34*S(),'#fff')},
+  result(){const[a,b]=this.sc;return winner2(a,b,[`Player 1: ${a}`,`Player 2: ${b}`])}
+ },
+
+ tug:{
+  title:'Tug of War',needs:'pose',calib:1,players:2,time:60,hint:'Step back so I can see you both',
+  intro:'Pump your arms up over your head and down, again and again! Each pump pulls the rope to your side.',
+  reset(){this.pos=0;this.win=12;this.pm=[new Pump(),new Pump()];this.L=[null,null]},
+  update(dt,inp){const L=byLane(inp.poses);this.L=L;L.forEach((p,i)=>{if(p&&this.pm[i].feed(p)){this.pos+=i?1:-1;sfx.jump();floatText(p.nose.x,p.nose.y-60*S(),'Pull!',i?'#ffb067':'#8db8ff')}});if(Math.abs(this.pos)>=this.win)end()},
+  draw(){const s=S(),y=H*.62,span=W*.35,fx=W/2+this.pos/this.win*span;midline();this.L.forEach((p,i)=>p&&drawSkeleton(p,i?P2:P1));
+   ctx.fillStyle=P1;ctx.fillRect(W/2-span-4,y-60*s,8,120*s);ctx.fillStyle=P2;ctx.fillRect(W/2+span-4,y-60*s,8,120*s);
+   ctx.strokeStyle='#a1662f';ctx.lineWidth=18*s;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(20,y);ctx.lineTo(W-20,y);ctx.stroke();ctx.strokeStyle='#d9a066';ctx.lineWidth=6*s;ctx.stroke();
+   ctx.fillStyle='#ff3b5c';ctx.beginPath();ctx.moveTo(fx,y-10*s);ctx.lineTo(fx,y-70*s);ctx.lineTo(fx+50*s,y-55*s);ctx.lineTo(fx,y-40*s);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(fx-3,y-72*s,6,62*s)},
+  hud(){},
+  result(){const p=this.pos;return{title:p===0?'It is a draw!':(p<0?'Player 1 wins!':'Player 2 wins!'),lines:[p===0?'The rope did not move.':'What a pull!']}}
+ }
+});
+
 /* ---------- game runner ---------- */
 const run={g:null,det:null,phase:'idle',t:0,left:0,miss:0,seen:0,lastTick:0};
-let raf=0,last=0,lastVT=-1,results=null;
+let raf=0,last=0,lastVT=-1,results=null,fresh=false;
 const card=$('#card'),cardBody=$('#cardBody');
 function showCard(html){cardBody.innerHTML=html;card.classList.remove('hide')}
 function hideCard(){card.classList.add('hide')}
@@ -368,8 +727,8 @@ function loop(t){
  const dt=Math.min((t-last)/1000,.05);last=t;const g=run.g;if(!g)return;
  ctx.clearRect(0,0,W,H);
  if(video.readyState>=2){computeFit();drawVideo();
-  if(run.det&&video.currentTime!==lastVT&&run.phase!=='intro'&&run.phase!=='over'){lastVT=video.currentTime;try{results=run.det.detectForVideo(video,performance.now())}catch(e){results=null}}}
- const inp=buildInput(results,g.needs),s=S(),seenAny=g.needs==='hand'?inp.hands.length>0:inp.poses.length>0;
+  if(run.det&&video.currentTime!==lastVT&&run.phase!=='intro'&&run.phase!=='over'){lastVT=video.currentTime;try{results=run.det.detectForVideo(video,performance.now());fresh=true}catch(e){results=null}}}
+ const inp=buildInput(results,g.needs);inp.fresh=fresh;fresh=false;const s=S(),seenAny=g.needs==='hand'?inp.hands.length>0:inp.poses.length>0;
 
  if(run.phase==='calib'){
   const need=g.players||1;inp.poses.forEach(p=>drawSkeleton(p,'#7ee081'));
